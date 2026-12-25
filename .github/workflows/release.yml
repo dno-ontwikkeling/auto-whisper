@@ -103,7 +103,7 @@ jobs:
             $isccArgs += "/DSigning=1"
             $isccArgs += "/Sazsign=powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script `$f"
           }
-          & $iscc @args installer.iss
+          & $iscc @isccArgs installer.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
 
       - name: Verify signatures
