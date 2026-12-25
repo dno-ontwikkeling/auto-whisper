@@ -28,3 +28,11 @@ Settings > Secrets and variables > Actions:
 The next release then signs every `.exe` and `.dll` in the published app before it goes into the installer, and signs the installer itself, both with an RFC 3161 timestamp from `http://timestamp.acs.microsoft.com`. To switch signing off again, delete the `AZURE_SIGNING_ACCOUNT` variable.
 
 Signed builds remove the "unknown publisher" SmartScreen warning once Windows has seen the certificate profile's reputation; a profile with a validated organization identity builds it quickly.
+
+### What gets signed
+
+- The app's own files before they go into the installer (`DeskSwitch.exe`, or every `.exe` and `.dll` in the published AutoWhisper folder), with the `azure/artifact-signing-action`.
+- The setup program **and the uninstaller** that Inno Setup writes at install time. Inno signs both itself through `scripts/Sign-File.ps1`, which calls Microsoft's [`sign`](https://github.com/dotnet/sign) tool (installed by the workflow). The GitHub Action alone cannot do this, because the uninstaller does not exist until a user installs.
+- A final **Verify signatures** step fails the release if a file is not validly signed.
+
+To build a signed installer on your own machine: install the `sign` tool (`dotnet tool install --global --prerelease sign`), run `az login`, set `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT` and `AZURE_SIGNING_PROFILE`, then add `/DSigning=1 "/Sazsign=powershell.exe -NoProfile -ExecutionPolicy Bypass -File <full path>\scripts\Sign-File.ps1 $f"` to the `ISCC.exe` command.

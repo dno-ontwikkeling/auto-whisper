@@ -81,25 +81,41 @@ jobs:
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
 
-      - name: Build installer
-        run: |
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
-            /DAppVersion=${{ needs.tag.outputs.new_version }} `
-            /DOutputFilename=AutoWhisper-Setup `
-            installer.iss
-        shell: pwsh
-
-      - name: Sign installer
+      - name: Install the sign tool
         if: ${{ env.SIGNING == 'true' }}
-        uses: azure/artifact-signing-action@v2
-        with:
-          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
-          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
-          files: ${{ github.workspace }}\installer-output\AutoWhisper-Setup.exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
+        run: dotnet tool install --global --prerelease sign
+
+      - name: Build installer
+        shell: pwsh
+        env:
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+          }
+          $isccArgs = @("/DAppVersion=${{ needs.tag.outputs.new_version }}", "/DOutputFilename=AutoWhisper-Setup")
+          if ($env:SIGNING -eq 'true') {
+            # Inno signs the setup program and the uninstaller it writes through this command.
+            $script = (Resolve-Path scripts/Sign-File.ps1).Path
+            $isccArgs += "/DSigning=1"
+            $isccArgs += "/Sazsign=powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script `$f"
+          }
+          & $iscc @args installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+      - name: Verify signatures
+        if: ${{ env.SIGNING == 'true' }}
+        shell: pwsh
+        run: |
+          # The setup program and every exe/dll in the published app. The uninstaller is signed by Inno itself
+          # and is not installed here: setup downloads a model.
+          $files = @('installer-output\AutoWhisper-Setup.exe') + @(Get-ChildItem publish -Recurse -Include *.exe,*.dll | ForEach-Object FullName)
+          $bad = $files | ForEach-Object { Get-AuthenticodeSignature $_ } | Where-Object Status -ne 'Valid'
+          $bad | ForEach-Object { "$($_.Status)  $($_.Path)" }
+          if ($bad) { throw 'Some files are not validly signed.' }
 
       - name: Create release
         uses: softprops/action-gh-release@v2

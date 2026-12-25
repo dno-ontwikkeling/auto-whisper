@@ -24,6 +24,12 @@ SetupIconFile=src\AutoWhisper\Assets\app-icon.ico
 PrivilegesRequired=admin
 WizardStyle=modern
 CloseApplications=force
+#ifdef Signing
+; Signs the setup program and the uninstaller. The command comes from ISCC: /Sazsign=<command with $f>.
+SignTool=azsign
+SignedUninstaller=yes
+SignToolRetryCount=3
+#endif
 
 [Files]
 Source: "publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
