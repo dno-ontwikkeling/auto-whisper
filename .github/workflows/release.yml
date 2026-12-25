@@ -37,6 +37,12 @@ jobs:
     needs: tag
     if: ${{ needs.tag.outputs.new_tag != '' }}
     runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write # Azure sign-in with OpenID Connect (only used when signing is configured)
+    env:
+      # Signing runs only when the repository variable AZURE_SIGNING_ACCOUNT is set (see docs/RELEASING.md).
+      SIGNING: ${{ vars.AZURE_SIGNING_ACCOUNT != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -51,6 +57,30 @@ jobs:
             --output publish `
             -p:Version=${{ needs.tag.outputs.new_version }}
 
+      - name: Azure login
+        if: ${{ env.SIGNING == 'true' }}
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # Every exe and dll in the published app (AutoWhisper, its dependencies and the native Whisper runtimes),
+      # before the installer packs them.
+      - name: Sign published exe and dll files
+        if: ${{ env.SIGNING == 'true' }}
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\publish
+          files-folder-filter: exe,dll
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
       - name: Build installer
         run: |
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
@@ -58,6 +88,18 @@ jobs:
             /DOutputFilename=AutoWhisper-Setup `
             installer.iss
         shell: pwsh
+
+      - name: Sign installer
+        if: ${{ env.SIGNING == 'true' }}
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\installer-output\AutoWhisper-Setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
 
       - name: Create release
         uses: softprops/action-gh-release@v2
