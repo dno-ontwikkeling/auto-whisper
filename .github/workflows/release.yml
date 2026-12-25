@@ -125,4 +125,11 @@ jobs:
           name: ${{ needs.tag.outputs.new_tag }}
           body: ${{ needs.tag.outputs.changelog }}
           prerelease: true
+          # Immutable releases refuse uploads once published: create a draft, attach the file, then publish.
+          draft: true
           files: installer-output/AutoWhisper-Setup.exe
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "${{ needs.tag.outputs.new_tag }}" --draft=false --prerelease --repo "${{ github.repository }}"
